@@ -5,22 +5,24 @@
 	"main": "index.js",
 	"type": "module",
 	"scripts": {
-		"test": "echo \"Error: no test specified\" && exit 1"
+		"start": "node --experimental-strip-types ./src/index.ts",
+		"test:unit": "vitest"
 	},
 	"keywords": [],
 	"author": "",
 	"license": "MIT",
 	"dependencies": {
-		"chrome-launcher": "^1.2.1",
-		"chrome-remote-interface": "^0.33.3",
 		"crawlee": "^3.15.1",
-		"lighthouse": "^12.8.2",
-		"playwright": "^1.56.0"
+		"lighthouse": "^13.0.0",
+		"playwright": "^1.56.0",
+		"zod": "^4.1.12"
 	},
 	"devDependencies": {
 		"@sitehunter/ts-config": "workspace:*",
 		"@types/chrome-remote-interface": "^0.31.14",
 		"@types/node": "^24.7.0",
-		"typescript": "5.9.2"
+		"typescript": "5.9.2",
+		"vite-tsconfig-paths": "^5.1.4",
+		"vitest": "^3.2.4"
 	}
 }
