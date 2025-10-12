@@ -1,4 +1,9 @@
 {
 	"$schema": "https://json.schemastore.org/tsconfig",
-	"extends": "@sitehunter/ts-config/scraper.json"
+	"extends": "@sitehunter/ts-config/scraper.json",
+	"compilerOptions": {
+		"paths": {
+			"~/*": ["./src/*"]
+		}
+	}
 }
