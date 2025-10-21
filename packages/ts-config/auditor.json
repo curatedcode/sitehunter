@@ -2,7 +2,7 @@
 	"$schema": "https://json.schemastore.org/tsconfig",
 	"extends": "./base.json",
 	"compilerOptions": {
-		"moduleResolution": "Node",
+		"moduleResolution": "bundler",
 		"outDir": "dist"
 	}
 }
