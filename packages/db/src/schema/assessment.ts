@@ -135,9 +135,21 @@ export const assessmentRelations = relations(assessment, ({ one }) => ({
 		fields: [assessment.companyId],
 		references: [company.id],
 	}),
-	audit: one(audit, {
-		fields: [assessment.id],
+	desktopAudit: one(audit, {
+		fields: [assessment.desktopDesignAuditId],
 		references: [audit.id],
+	}),
+	mobileAudit: one(audit, {
+		fields: [assessment.mobileDesignAuditId],
+		references: [audit.id],
+	}),
+	desktopLighthouse: one(lighthouseReport, {
+		fields: [assessment.desktopLhReportId],
+		references: [lighthouseReport.id],
+	}),
+	mobileLighthouse: one(lighthouseReport, {
+		fields: [assessment.mobileLhReportId],
+		references: [lighthouseReport.id],
 	}),
 }));
 
