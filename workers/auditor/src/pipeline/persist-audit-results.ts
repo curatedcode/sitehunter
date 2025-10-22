@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { db, dz, schema, uuid } from "@sitehunter/db";
 import { log } from "~/lib/log";
 import { calculateSiteScore } from "~/site-score/calculate-site-score";
@@ -31,6 +32,8 @@ interface SiteWithoutWebsite extends schema.siteQueue.select {
 }
 
 export async function persistAuditResults() {
+	const BATCH_SIZE = 50;
+
 	const sitesWithWebsite = (await db
 		.select()
 		.from(schema.siteQueue.table)
@@ -67,188 +70,194 @@ export async function persistAuditResults() {
 		sitesWithWebsite.length + sitesWithoutWebsite.length,
 	);
 
-	const archivableSites: DataToInsert = {
-		assessments: [],
-		auditMetrics: [],
-		audits: [],
-		companies: [],
-		lighthouseReports: [],
-	};
+	if (sitesWithoutWebsite.length) {
+		const companies = sitesWithoutWebsite.map(
+			(site): schema.company.insert => site.data,
+		);
+		await db.insert(schema.company.table).values(companies);
 
-	for (const site of sitesWithoutWebsite) {
-		archivableSites.companies.push({
-			...site.data,
-			id: uuid(),
-		});
+		log.info(`Inserted companies without website`, undefined, companies.length);
 	}
 
-	for (const site of sitesWithWebsite) {
-		const company: DataToInsert["companies"][number] = {
-			...site.data,
-			id: uuid(),
+	for (let i = 0; i < sitesWithWebsite.length; i += BATCH_SIZE) {
+		const batch = sitesWithWebsite.slice(i, i + BATCH_SIZE);
+
+		const dataToInsert: DataToInsert = {
+			assessments: [],
+			auditMetrics: [],
+			audits: [],
+			companies: [],
+			lighthouseReports: [],
 		};
 
-		const lhReportDesktop: DataToInsert["lighthouseReports"][number] = {
-			id: uuid(),
-			companyId: company.id,
-			rawData: site.lhReports.desktop,
-			performanceScore: site.lhReports.desktop.categories.performance?.score,
-			accessibilityScore:
-				site.lhReports.desktop.categories.accessibility?.score,
-			bestPracticesScore:
-				site.lhReports.desktop.categories["best-practices"]?.score,
-			seoScore: site.lhReports.desktop.categories.seo?.score,
-		};
+		for (const site of batch) {
+			const company: DataToInsert["companies"][number] = {
+				...site.data,
+				id: uuid(),
+			};
 
-		const lhReportMobile: DataToInsert["lighthouseReports"][number] = {
-			id: uuid(),
-			companyId: company.id,
-			rawData: site.lhReports.mobile,
-			performanceScore: site.lhReports.mobile.categories.performance?.score,
-			accessibilityScore: site.lhReports.mobile.categories.accessibility?.score,
-			bestPracticesScore:
-				site.lhReports.mobile.categories["best-practices"]?.score,
-			seoScore: site.lhReports.mobile.categories.seo?.score,
-		};
+			const lhReportDesktop: DataToInsert["lighthouseReports"][number] = {
+				id: uuid(),
+				companyId: company.id,
+				rawData: site.lhReports.desktop,
+				performanceScore: site.lhReports.desktop.categories.performance?.score,
+				accessibilityScore:
+					site.lhReports.desktop.categories.accessibility?.score,
+				bestPracticesScore:
+					site.lhReports.desktop.categories["best-practices"]?.score,
+				seoScore: site.lhReports.desktop.categories.seo?.score,
+			};
 
-		const auditDesktop: DataToInsert["audits"][number] = {
-			id: uuid(),
-			companyId: company.id,
-			screenshots: {
-				hero: site.screenshotPaths.desktop.hero,
-				belowFold: site.screenshotPaths.desktop.belowFold,
-			},
-			viewport: "desktop",
-		};
+			const lhReportMobile: DataToInsert["lighthouseReports"][number] = {
+				id: uuid(),
+				companyId: company.id,
+				rawData: site.lhReports.mobile,
+				performanceScore: site.lhReports.mobile.categories.performance?.score,
+				accessibilityScore:
+					site.lhReports.mobile.categories.accessibility?.score,
+				bestPracticesScore:
+					site.lhReports.mobile.categories["best-practices"]?.score,
+				seoScore: site.lhReports.mobile.categories.seo?.score,
+			};
 
-		const auditMobile: DataToInsert["audits"][number] = {
-			companyId: company.id,
-			id: uuid(),
-			screenshots: {
-				hero: site.screenshotPaths.mobile.hero,
-				belowFold: site.screenshotPaths.mobile.belowFold,
-			},
-			viewport: "mobile",
-		};
-
-		const siteScore = calculateSiteScore({
-			design: {
-				desktop: {
-					hero: site.audits.desktop.hero,
-					belowFold: site.audits.desktop.belowFold,
+			const auditDesktop: DataToInsert["audits"][number] = {
+				id: uuid(),
+				companyId: company.id,
+				screenshots: {
+					hero: site.screenshotPaths.desktop.hero,
+					belowFold: site.screenshotPaths.desktop.belowFold,
 				},
-				mobile: {
-					hero: site.audits.mobile.hero,
-					belowFold: site.audits.mobile.belowFold,
+				viewport: "desktop",
+			};
+
+			const auditMobile: DataToInsert["audits"][number] = {
+				companyId: company.id,
+				id: uuid(),
+				screenshots: {
+					hero: site.screenshotPaths.mobile.hero,
+					belowFold: site.screenshotPaths.mobile.belowFold,
 				},
-			},
-			lighthouse: {
-				desktop: site.lhReports.desktop,
-				mobile: site.lhReports.mobile,
-			},
-		});
+				viewport: "mobile",
+			};
 
-		const allMetrics = [
-			...site.audits.desktop.hero,
-			...site.audits.desktop.belowFold,
-			...site.audits.mobile.hero,
-			...site.audits.mobile.belowFold,
-		];
-
-		for (const metric of allMetrics) {
-			const audit = metric.viewport === "mobile" ? auditDesktop : auditMobile;
-			archivableSites.auditMetrics.push({
-				auditId: audit.id,
-				...metric,
+			const siteScore = calculateSiteScore({
+				design: {
+					desktop: {
+						hero: site.audits.desktop.hero,
+						belowFold: site.audits.desktop.belowFold,
+					},
+					mobile: {
+						hero: site.audits.mobile.hero,
+						belowFold: site.audits.mobile.belowFold,
+					},
+				},
+				lighthouse: {
+					desktop: site.lhReports.desktop,
+					mobile: site.lhReports.mobile,
+				},
 			});
+
+			const allMetrics = [
+				...site.audits.desktop.hero,
+				...site.audits.desktop.belowFold,
+				...site.audits.mobile.hero,
+				...site.audits.mobile.belowFold,
+			];
+
+			for (const metric of allMetrics) {
+				const audit = metric.viewport === "mobile" ? auditDesktop : auditMobile;
+				dataToInsert.auditMetrics.push({
+					auditId: audit.id,
+					...metric,
+				});
+			}
+
+			const assessment: DataToInsert["assessments"][number] = {
+				companyId: company.id,
+				desktopDesignAuditId: auditDesktop.id,
+				mobileDesignAuditId: auditMobile.id,
+				desktopLhReportId: lhReportDesktop.id,
+				mobileLhReportId: lhReportMobile.id,
+				overallScore: siteScore.overall,
+				algorithmVersion: "v1.0.0",
+				rawData: siteScore,
+				status: "current",
+				calculatedAt: new Date(),
+			};
+
+			dataToInsert.assessments.push(assessment);
+			dataToInsert.audits.push(auditDesktop);
+			dataToInsert.audits.push(auditMobile);
+			dataToInsert.companies.push(company);
+			dataToInsert.lighthouseReports.push(lhReportDesktop);
+			dataToInsert.lighthouseReports.push(lhReportMobile);
 		}
 
-		const assessment: DataToInsert["assessments"][number] = {
-			companyId: company.id,
-			desktopDesignAuditId: auditDesktop.id,
-			mobileDesignAuditId: auditMobile.id,
-			desktopLhReportId: lhReportDesktop.id,
-			mobileLhReportId: lhReportMobile.id,
-			overallScore: siteScore.overall,
-			algorithmVersion: "v1.0.0",
-			rawData: siteScore,
-			status: "current",
-			calculatedAt: new Date(),
+		log.info(
+			`Completed batch`,
+			Math.floor(i / BATCH_SIZE) + 1,
+			Math.floor(sitesWithWebsite.length / BATCH_SIZE) + 1,
+		);
+
+		const insertRow = async (
+			label: string,
+			arr: unknown[],
+			prom: Promise<unknown>,
+		) => {
+			if (arr.length) {
+				log.info(`Inserting ${label} rows`, undefined, arr.length);
+				await prom;
+			} else {
+				log.warn(`Unable to insert ${label} rows. Received (0)`);
+			}
 		};
 
-		archivableSites.assessments.push(assessment);
-		archivableSites.audits.push(auditDesktop);
-		archivableSites.audits.push(auditMobile);
-		archivableSites.companies.push(company);
-		archivableSites.lighthouseReports.push(lhReportDesktop);
-		archivableSites.lighthouseReports.push(lhReportMobile);
-	}
-
-	if (archivableSites.companies.length) {
-		log.info("Inserting company rows", 0, archivableSites.companies.length);
-		await db.insert(schema.company.table).values(archivableSites.companies);
-	} else {
-		log.warn("Unable to insert company rows. Received (0)");
-	}
-
-	if (archivableSites.lighthouseReports.length) {
-		log.info(
-			"Inserting lighthouse report rows",
-			0,
-			archivableSites.lighthouseReports.length,
+		await insertRow(
+			"company",
+			dataToInsert.companies,
+			db.insert(schema.company.table).values(dataToInsert.companies),
 		);
-		await db
-			.insert(schema.lighthouseReport.table)
-			.values(archivableSites.lighthouseReports);
-	} else {
-		log.warn("Unable to insert lighthouse report rows. Received (0)");
-	}
 
-	if (archivableSites.audits.length) {
-		log.info("Inserting audit rows", 0, archivableSites.audits.length);
-		await db.insert(schema.audit.table).values(archivableSites.audits);
-	} else {
-		log.warn("Unable to insert audit rows. Received (0)");
-	}
-
-	if (archivableSites.auditMetrics.length) {
-		log.info(
-			"Inserting audit metric rows",
-			0,
-			archivableSites.auditMetrics.length,
+		await insertRow(
+			"lighthouse report",
+			dataToInsert.lighthouseReports,
+			db
+				.insert(schema.lighthouseReport.table)
+				.values(dataToInsert.lighthouseReports),
 		);
-		await db
-			.insert(schema.auditMetric.table)
-			.values(archivableSites.auditMetrics);
-	} else {
-		log.warn("Unable to insert audit metric rows. Received (0)");
-	}
 
-	if (archivableSites.assessments.length) {
-		log.info(
-			"Inserting assessment rows",
-			0,
-			archivableSites.assessments.length,
+		await insertRow(
+			"audit",
+			dataToInsert.companies,
+			db.insert(schema.audit.table).values(dataToInsert.audits),
 		);
-		await db
-			.insert(schema.assessment.table)
-			.values(archivableSites.assessments);
-	} else {
-		log.warn("Unable to insert assessment rows. Received (0)");
-	}
 
-	if (archivableSites.companies.length) {
-		await db
-			.update(schema.siteQueue.table)
-			.set({ stage: undefined, status: "archived" })
-			.where(
-				dz.inArray(
-					schema.siteQueue.table.id,
-					[...sitesWithWebsite, ...sitesWithoutWebsite].map((v) => v.id),
-				),
-			);
-		log.info("Archived sites", undefined, archivableSites.companies.length);
-	} else {
-		log.warn("Unable to archive sites. Received (0)");
+		await insertRow(
+			"audit metric",
+			dataToInsert.companies,
+			db.insert(schema.auditMetric.table).values(dataToInsert.auditMetrics),
+		);
+
+		await insertRow(
+			"assessment",
+			dataToInsert.assessments,
+			db.insert(schema.assessment.table).values(dataToInsert.assessments),
+		);
+
+		const totalSites = sitesWithWebsite.length + sitesWithoutWebsite.length;
+		if (totalSites) {
+			await db
+				.update(schema.siteQueue.table)
+				.set({ stage: undefined, status: "archived" })
+				.where(
+					dz.inArray(
+						schema.siteQueue.table.id,
+						[...sitesWithWebsite, ...sitesWithoutWebsite].map((v) => v.id),
+					),
+				);
+			log.info("Archived sites", undefined, totalSites);
+		} else {
+			log.warn("Unable to archive sites. Received (0)");
+		}
 	}
 }
