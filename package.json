@@ -9,19 +9,12 @@
 	"scripts": {
 		"build": "turbo run build",
 		"dev": "turbo run dev",
-		"scrape:dev": "turbo --filter=scraper dev",
-		"scrape:start": "pnpm --filter=scraper start:dev",
-		"scrape:build": "pnpm --filter=scraper build",
-		"www:dev": "turbo -- filter=www dev",
-		"www:start": "turbo -- filter=www start",
-		"www:build": "turbo -- filter=www build",
 		"check": "biome check",
 		"check:write": "biome check --write .",
 		"check-types": "turbo run check-types",
 		"clean": "turbo run clean",
 		"cs": "changeset",
 		"cs:version": "changeset version",
-		"release": "pnpm build && changeset publish",
 		"prepare": "husky"
 	},
 	"devDependencies": {
